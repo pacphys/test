@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>平抛运动 · 3D 演示</title>
+  <style>
+    :root {
+      --bg: #0c0f14;
+      --panel: rgba(18, 22, 30, 0.92);
+      --border: rgba(255, 255, 255, 0.08);
+      --text: #e8ecf1;
+      --muted: #8b95a5;
+      --accent: #5eead4;
+      --accent2: #a78bfa;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      height: 100%;
+      overflow: hidden;
+      font-family: "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    #canvas-wrap {
+      position: fixed;
+      inset: 0;
+    }
+    canvas { display: block; width: 100%; height: 100%; }
+    #hud {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      width: min(320px, calc(100vw - 32px));
+      padding: 16px 18px;
+      border-radius: 14px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(10px);
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+      z-index: 2;
+    }
+    #hud h1 {
+      margin: 0 0 4px;
+      font-size: 1.05rem;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+    }
+    #hud p.lead {
+      margin: 0 0 14px;
+      font-size: 0.78rem;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+    .row {
+      display: grid;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+    .row label {
+      font-size: 0.72rem;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+    }
+    .row label span.val {
+      font-variant-numeric: tabular-nums;
+      color: var(--accent);
+    }
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+    }
+    .btns {
+      display: flex;
+      gap: 8px;
+      margin-top: 4px;
+    }
+    button {
+      flex: 1;
+      padding: 9px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text);
+      font-size: 0.8rem;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    button:hover {
+      background: rgba(255, 255, 255, 0.1);
+      border-color: rgba(255, 255, 255, 0.14);
+    }
+    button.primary {
+      border-color: rgba(94, 234, 212, 0.35);
+      background: rgba(94, 234, 212, 0.12);
+    }
+    button.primary:hover {
+      background: rgba(94, 234, 212, 0.2);
+    }
+    #legend {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      font-size: 0.72rem;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+    #legend code {
+      color: var(--accent2);
+      font-size: 0.85em;
+    }
+    #hint {
+      position: fixed;
+      bottom: 14px;
+      right: 16px;
+      font-size: 0.72rem;
+      color: var(--muted);
+      z-index: 2;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-wrap"></div>
+  <div id="hud">
+    <h1>平抛运动 · 3D</h1>
+    <p class="lead">水平初速度，竖直方向仅受重力。拖动鼠标旋转视角，滚轮缩放。</p>
+    <div class="row">
+      <label>水平初速度 v₀ <span class="val" id="v0-out">12 m/s</span></label>
+      <input type="range" id="v0" min="2" max="25" step="0.5" value="12" />
+    </div>
+    <div class="row">
+      <label>抛出高度 h₀ <span class="val" id="h0-out">8 m</span></label>
+      <input type="range" id="h0" min="1" max="20" step="0.5" value="8" />
+    </div>
+    <div class="row">
+      <label>重力加速度 g <span class="val" id="g-out">9.8 m/s²</span></label>
+      <input type="range" id="g" min="1" max="20" step="0.1" value="9.8" />
+    </div>
+    <div class="row">
+      <label>时间缩放（慢动作）<span class="val" id="ts-out">1×</span></label>
+      <input type="range" id="ts" min="0.2" max="2" step="0.1" value="1" />
+    </div>
+    <div class="btns">
+      <button type="button" class="primary" id="btn-play">播放</button>
+      <button type="button" id="btn-reset">重置</button>
+    </div>
+    <div id="legend">
+      运动方程（以抛出点为原点，x 水平向前，y 竖直向上）：<br />
+      <code>x = v₀ t</code>，<code>y = h₀ − ½ g t²</code><br />
+      落地时间 <code>t = √(2h₀/g)</code>，水平射程 <code>R = v₀ t</code>
+    </div>
+  </div>
+  <div id="hint">OrbitControls · Three.js</div>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
+  <script type="module">
+    import * as THREE from "three";
+    import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+    const wrap = document.getElementById("canvas-wrap");
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(wrap.clientWidth, wrap.clientHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    wrap.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0c0f14);
+    scene.fog = new THREE.Fog(0x0c0f14, 35, 95);
+
+    const camera = new THREE.PerspectiveCamera(
+      50,
+      wrap.clientWidth / wrap.clientHeight,
+      0.1,
+      200
+    );
+    camera.position.set(18, 14, 22);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.target.set(8, 3, 0);
+    controls.maxPolarAngle = Math.PI * 0.49;
+    controls.minDistance = 8;
+    controls.maxDistance = 60;
+
+    const hemi = new THREE.HemisphereLight(0x9fb8ff, 0x1a1f28, 0.55);
+    scene.add(hemi);
+    const dir = new THREE.DirectionalLight(0xffffff, 1.05);
+    dir.position.set(12, 28, 10);
+    dir.castShadow = true;
+    dir.shadow.mapSize.set(2048, 2048);
+    dir.shadow.camera.near = 1;
+    dir.shadow.camera.far = 60;
+    dir.shadow.camera.left = -25;
+    dir.shadow.camera.right = 35;
+    dir.shadow.camera.top = 25;
+    dir.shadow.camera.bottom = -15;
+    scene.add(dir);
+
+    const groundGeo = new THREE.PlaneGeometry(120, 60);
+    const groundMat = new THREE.MeshStandardMaterial({
+      color: 0x141a22,
+      metalness: 0.15,
+      roughness: 0.92,
+    });
+    const ground = new THREE.Mesh(groundGeo, groundMat);
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    const grid = new THREE.GridHelper(80, 80, 0x2a3344, 0x1c2430);
+    grid.position.y = 0.01;
+    scene.add(grid);
+
+    const originGroup = new THREE.Group();
+    scene.add(originGroup);
+
+    const ballGeo = new THREE.SphereGeometry(0.35, 40, 40);
+    const ballMat = new THREE.MeshStandardMaterial({
+      color: 0x5eead4,
+      metalness: 0.35,
+      roughness: 0.35,
+      emissive: 0x0d3d36,
+      emissiveIntensity: 0.35,
+    });
+    const ball = new THREE.Mesh(ballGeo, ballMat);
+    ball.castShadow = true;
+    scene.add(ball);
+
+    let trajLine = null;
+    const trajMat = new THREE.LineBasicMaterial({
+      color: 0xa78bfa,
+      transparent: true,
+      opacity: 0.85,
+    });
+
+    const velArrow = new THREE.ArrowHelper(
+      new THREE.Vector3(1, 0, 0),
+      new THREE.Vector3(0, 0, 0),
+      2,
+      0xfbbf24,
+      0.35,
+      0.22
+    );
+    scene.add(velArrow);
+
+    const gArrow = new THREE.ArrowHelper(
+      new THREE.Vector3(0, -1, 0),
+      new THREE.Vector3(0, 2, 0),
+      1.6,
+      0xf472b6,
+      0.28,
+      0.18
+    );
+    scene.add(gArrow);
+
+    const elV0 = document.getElementById("v0");
+    const elH0 = document.getElementById("h0");
+    const elG = document.getElementById("g");
+    const elTs = document.getElementById("ts");
+    const outV0 = document.getElementById("v0-out");
+    const outH0 = document.getElementById("h0-out");
+    const outG = document.getElementById("g-out");
+    const outTs = document.getElementById("ts-out");
+    const btnPlay = document.getElementById("btn-play");
+    const btnReset = document.getElementById("btn-reset");
+
+    let v0 = Number(elV0.value);
+    let h0 = Number(elH0.value);
+    let g = Number(elG.value);
+    let timeScale = Number(elTs.value);
+
+    let t = 0;
+    let playing = false;
+    let flightTime = 0;
+
+    function readParams() {
+      v0 = Number(elV0.value);
+      h0 = Number(elH0.value);
+      g = Number(elG.value);
+      timeScale = Number(elTs.value);
+      outV0.textContent = `${v0} m/s`;
+      outH0.textContent = `${h0} m`;
+      outG.textContent = `${g.toFixed(1)} m/s²`;
+      outTs.textContent = `${timeScale.toFixed(1)}×`;
+    }
+
+    function timeOfFlight() {
+      return Math.sqrt((2 * h0) / g);
+    }
+
+    function posAt(time) {
+      const x = v0 * time;
+      const y = h0 - 0.5 * g * time * time;
+      return { x, y };
+    }
+
+    function rebuildTrajectory() {
+      if (trajLine) {
+        scene.remove(trajLine);
+        trajLine.geometry.dispose();
+        trajLine = null;
+      }
+      const T = timeOfFlight();
+      const segs = 80;
+      const pts = [];
+      for (let i = 0; i <= segs; i++) {
+        const tt = (i / segs) * T;
+        const p = posAt(tt);
+        pts.push(new THREE.Vector3(p.x, Math.max(p.y, 0), 0));
+      }
+      const geo = new THREE.BufferGeometry().setFromPoints(pts);
+      trajLine = new THREE.Line(geo, trajMat);
+      scene.add(trajLine);
+      flightTime = T;
+    }
+
+    function placeBallAtTime(time) {
+      const p = posAt(time);
+      const y = Math.max(p.y, 0.35);
+      ball.position.set(p.x, y, 0);
+    }
+
+    function syncArrows() {
+      velArrow.position.set(ball.position.x, ball.position.y, ball.position.z);
+      const len = Math.min(2 + v0 * 0.12, 6);
+      velArrow.setLength(len, len * 0.15, len * 0.1);
+      velArrow.setDirection(new THREE.Vector3(1, 0, 0));
+
+      gArrow.position.set(ball.position.x + 0.6, ball.position.y + 0.4, 0);
+      const glen = 1.2 + g * 0.06;
+      gArrow.setLength(glen, glen * 0.14, glen * 0.09);
+      gArrow.setDirection(new THREE.Vector3(0, -1, 0));
+    }
+
+    function resetSim() {
+      readParams();
+      rebuildTrajectory();
+      t = 0;
+      playing = false;
+      btnPlay.textContent = "播放";
+      placeBallAtTime(0);
+      syncArrows();
+      controls.target.set(Math.min(v0 * flightTime * 0.45, 18), h0 * 0.35, 0);
+    }
+
+    function togglePlay() {
+      if (playing) {
+        playing = false;
+        btnPlay.textContent = "继续";
+        return;
+      }
+      readParams();
+      rebuildTrajectory();
+      if (t >= flightTime - 1e-4) t = 0;
+      playing = true;
+      btnPlay.textContent = "暂停";
+    }
+
+    ["input", "change"].forEach((ev) => {
+      elV0.addEventListener(ev, () => {
+        readParams();
+        rebuildTrajectory();
+        if (!playing) {
+          placeBallAtTime(t);
+          syncArrows();
+        }
+      });
+      elH0.addEventListener(ev, () => {
+        readParams();
+        rebuildTrajectory();
+        if (!playing) {
+          placeBallAtTime(Math.min(t, flightTime));
+          syncArrows();
+        }
+      });
+      elG.addEventListener(ev, () => {
+        readParams();
+        rebuildTrajectory();
+        if (!playing) {
+          placeBallAtTime(Math.min(t, flightTime));
+          syncArrows();
+        }
+      });
+      elTs.addEventListener(ev, readParams);
+    });
+
+    btnPlay.addEventListener("click", togglePlay);
+    btnReset.addEventListener("click", resetSim);
+
+    resetSim();
+
+    const clock = new THREE.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = clock.getDelta();
+      if (playing) {
+        t += dt * timeScale;
+        if (t >= flightTime) {
+          t = flightTime;
+          playing = false;
+          btnPlay.textContent = "重播";
+        }
+        placeBallAtTime(t);
+        syncArrows();
+      }
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    window.addEventListener("resize", () => {
+      const w = wrap.clientWidth;
+      const h = wrap.clientHeight;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    });
+  </script>
+</body>
+</html>
